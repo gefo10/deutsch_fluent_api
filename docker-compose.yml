@@ -1,0 +1,62 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: sprachfreund-postgres
+    environment:
+      POSTGRES_USER: sprachfreund
+      POSTGRES_PASSWORD: sprachfreund
+      POSTGRES_DB: sprachfreund
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sprachfreund"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: sprachfreund-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sprachfreund-api
+    # Load all env vars from .env in the repo root.
+    # Copy .env.example to .env and fill in your values before running docker compose up.
+    env_file: .env
+    # Override the DB and Redis URLs to point at the Compose service names,
+    # not localhost — these override whatever is set in .env.
+    environment:
+      DATABASE_URL: postgres://sprachfreund:sprachfreund@postgres:5432/sprachfreund?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  postgres_data:
+  redis_data:

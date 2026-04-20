@@ -1,0 +1,1854 @@
+openapi: 3.1.0
+info:
+  title: Sprachfreund API
+  description: |
+    API for Sprachfreund — a German conversation practice app for advanced speakers.
+    Provides conversation sessions with an AI tutor, grammar/vocabulary corrections,
+    topic management, user profiles, and streak tracking.
+  version: 0.1.0
+  contact:
+    name: Sprachfreund Team
+
+servers:
+  - url: http://localhost:8080
+    description: Local development server
+
+tags:
+  - name: auth
+    description: Authentication — register, login, token refresh, and logout
+  - name: health
+    description: Health check endpoints
+  - name: users
+    description: User management and profiles
+  - name: topics
+    description: Conversation topic management
+  - name: conversations
+    description: Conversation session management
+  - name: corrections
+    description: Grammar and vocabulary corrections
+  - name: tutor
+    description: AI tutor interaction
+
+paths:
+  /auth/register:
+    post:
+      summary: Register a new user
+      description: |
+        Creates a new user account with the provided email, password, and optional display name.
+        Returns a token pair (access + refresh) and the created user on success.
+      operationId: registerUser
+      tags:
+        - auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+            examples:
+              register:
+                summary: Register a new user
+                value:
+                  email: "anna@example.com"
+                  password: "secureP@ssw0rd!"
+                  display_name: "Anna"
+      responses:
+        "201":
+          description: User registered successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+              examples:
+                registered:
+                  summary: Newly registered user with tokens
+                  value:
+                    access_token: "eyJhbGciOiJIUzI1NiIs..."
+                    refresh_token: "a1b2c3d4e5f6..."
+                    expires_in: 900
+                    user:
+                      id: "550e8400-e29b-41d4-a716-446655440000"
+                      email: "anna@example.com"
+                      display_name: "Anna"
+                      native_language: "en"
+                      created_at: "2026-04-14T10:00:00Z"
+                      updated_at: "2026-04-14T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /auth/login:
+    post:
+      summary: Log in with email and password
+      description: |
+        Validates the user's credentials and returns a token pair on success.
+        Returns a generic 401 error for invalid credentials to avoid leaking
+        whether the email or password was incorrect.
+      operationId: loginUser
+      tags:
+        - auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+            examples:
+              login:
+                summary: Login request
+                value:
+                  email: "anna@example.com"
+                  password: "secureP@ssw0rd!"
+      responses:
+        "200":
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+              examples:
+                logged_in:
+                  summary: Authenticated user with tokens
+                  value:
+                    access_token: "eyJhbGciOiJIUzI1NiIs..."
+                    refresh_token: "a1b2c3d4e5f6..."
+                    expires_in: 900
+                    user:
+                      id: "550e8400-e29b-41d4-a716-446655440000"
+                      email: "anna@example.com"
+                      display_name: "Anna"
+                      native_language: "en"
+                      created_at: "2026-03-01T10:00:00Z"
+                      updated_at: "2026-03-01T10:00:00Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /auth/refresh:
+    post:
+      summary: Refresh access token
+      description: |
+        Validates the provided refresh token, revokes it, and issues a new token pair
+        (refresh token rotation). Returns 401 if the token is expired, revoked, or unknown.
+      operationId: refreshToken
+      tags:
+        - auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+            examples:
+              refresh:
+                summary: Refresh token request
+                value:
+                  refresh_token: "a1b2c3d4e5f6..."
+      responses:
+        "200":
+          description: New token pair issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenPair"
+              examples:
+                refreshed:
+                  summary: New token pair
+                  value:
+                    access_token: "eyJhbGciOiJIUzI1NiIs..."
+                    refresh_token: "f6e5d4c3b2a1..."
+                    expires_in: 900
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /auth/me:
+    get:
+      summary: Get current user
+      description: |
+        Returns the currently authenticated user based on the JWT token.
+        No path parameters needed — the user ID is extracted from the token.
+      operationId: getMe
+      tags:
+        - auth
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Authenticated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+              examples:
+                me:
+                  summary: Current user
+                  value:
+                    id: "550e8400-e29b-41d4-a716-446655440000"
+                    email: "anna@example.com"
+                    display_name: "Anna"
+                    native_language: "en"
+                    role: "user"
+                    profile_score: 72
+                    created_at: "2026-03-01T10:00:00Z"
+                    updated_at: "2026-03-01T10:00:00Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /auth/logout:
+    post:
+      summary: Log out by revoking refresh token
+      description: |
+        Revokes the provided refresh token so it can no longer be used to obtain
+        new access tokens. The client should also discard its access token.
+      operationId: logoutUser
+      tags:
+        - auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LogoutRequest"
+            examples:
+              logout:
+                summary: Logout request
+                value:
+                  refresh_token: "a1b2c3d4e5f6..."
+      responses:
+        "204":
+          description: Logged out successfully
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /healthz:
+    get:
+      summary: Health check
+      description: |
+        Returns the health status of the API server including database and cache
+        connectivity. Use this endpoint for liveness and readiness probes.
+      operationId: getHealth
+      tags:
+        - health
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+              examples:
+                healthy:
+                  summary: All systems operational
+                  value:
+                    status: ok
+                    version: 0.1.0
+                    timestamp: "2026-03-22T10:00:00Z"
+        "503":
+          description: Service is unhealthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+              examples:
+                unhealthy:
+                  summary: Database unreachable
+                  value:
+                    status: degraded
+                    version: 0.1.0
+                    timestamp: "2026-03-22T10:00:00Z"
+
+  /users/{user_id}:
+    get:
+      summary: Get user by ID
+      description: Retrieves a single user by their unique identifier.
+      operationId: getUser
+      tags:
+        - users
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserID"
+      responses:
+        "200":
+          description: User found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+              examples:
+                user:
+                  summary: A registered user
+                  value:
+                    id: "550e8400-e29b-41d4-a716-446655440000"
+                    email: "anna@example.com"
+                    display_name: "Anna"
+                    native_language: "en"
+                    created_at: "2026-03-01T10:00:00Z"
+                    updated_at: "2026-03-01T10:00:00Z"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    put:
+      summary: Update user
+      description: Updates the mutable fields of a user (display name and native language).
+      operationId: updateUser
+      tags:
+        - users
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserRequest"
+            examples:
+              update:
+                summary: Update display name
+                value:
+                  display_name: "Anna Schmidt"
+      responses:
+        "200":
+          description: User updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+              examples:
+                updated:
+                  summary: Updated user
+                  value:
+                    id: "550e8400-e29b-41d4-a716-446655440000"
+                    email: "anna@example.com"
+                    display_name: "Anna Schmidt"
+                    native_language: "en"
+                    created_at: "2026-03-01T10:00:00Z"
+                    updated_at: "2026-03-29T12:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /users/{user_id}/profile:
+    get:
+      summary: Get user profile
+      description: |
+        Retrieves the user's proficiency profile and streak information merged
+        into a single response. Includes grammar, vocabulary, and fluency scores,
+        weak spots, preferences, and streak data.
+      operationId: getUserProfile
+      tags:
+        - users
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserID"
+      responses:
+        "200":
+          description: User profile found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfileResponse"
+              examples:
+                profile:
+                  summary: User profile with streak
+                  value:
+                    id: "660e8400-e29b-41d4-a716-446655440001"
+                    user_id: "550e8400-e29b-41d4-a716-446655440000"
+                    grammar_score: 78.5
+                    vocabulary_score: 82.0
+                    fluency_score: 75.0
+                    weak_spots:
+                      - "konjunktiv_ii"
+                      - "genitive"
+                    preferences:
+                      correction_language: "both"
+                    total_conversations: 42
+                    total_corrections: 156
+                    current_streak: 7
+                    longest_streak: 14
+                    last_activity_date: "2026-03-29"
+                    created_at: "2026-03-01T10:00:00Z"
+                    updated_at: "2026-03-29T12:00:00Z"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /users/{user_id}/stats:
+    get:
+      summary: Get user statistics
+      description: Returns aggregated statistics for the user including conversation counts, correction counts, and proficiency scores.
+      operationId: getUserStats
+      tags:
+        - users
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserID"
+      responses:
+        "200":
+          description: User statistics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserStats"
+              examples:
+                stats:
+                  summary: User statistics
+                  value:
+                    total_conversations: 42
+                    total_corrections: 156
+                    grammar_score: 78.5
+                    vocabulary_score: 82.0
+                    fluency_score: 75.0
+                    weak_spots:
+                      - "konjunktiv_ii"
+                      - "genitive"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /users/{user_id}/conversations:
+    get:
+      summary: List user conversations
+      description: Returns a paginated list of conversations for the specified user, optionally filtered by status.
+      operationId: listUserConversations
+      tags:
+        - conversations
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserID"
+        - name: status
+          in: query
+          required: false
+          description: Filter by conversation status
+          schema:
+            $ref: "#/components/schemas/ConversationStatus"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Paginated list of conversations
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationListResponse"
+              examples:
+                list:
+                  summary: User conversations
+                  value:
+                    data:
+                      - id: "770e8400-e29b-41d4-a716-446655440002"
+                        user_id: "550e8400-e29b-41d4-a716-446655440000"
+                        topic_id: "880e8400-e29b-41d4-a716-446655440003"
+                        status: "completed"
+                        proficiency_score: 85.0
+                        started_at: "2026-03-29T10:00:00Z"
+                        ended_at: "2026-03-29T10:30:00Z"
+                        created_at: "2026-03-29T10:00:00Z"
+                        updated_at: "2026-03-29T10:30:00Z"
+                    total: 1
+                    has_more: false
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /topics:
+    get:
+      summary: List topics
+      description: Returns a paginated list of conversation topics, optionally filtered by category, difficulty, and active status.
+      operationId: listTopics
+      tags:
+        - topics
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: category
+          in: query
+          required: false
+          description: Filter by topic category
+          schema:
+            $ref: "#/components/schemas/TopicCategory"
+        - name: difficulty
+          in: query
+          required: false
+          description: Filter by difficulty level
+          schema:
+            $ref: "#/components/schemas/TopicDifficulty"
+        - name: is_active
+          in: query
+          required: false
+          description: Filter by active status
+          schema:
+            type: boolean
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Paginated list of topics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TopicListResponse"
+              examples:
+                list:
+                  summary: Topic list
+                  value:
+                    data:
+                      - id: "880e8400-e29b-41d4-a716-446655440003"
+                        title: "Debating Politics"
+                        description: "Practice discussing German political topics"
+                        category: "politics"
+                        difficulty: "c1"
+                        example_prompts:
+                          - "Was halten Sie von der aktuellen Regierungspolitik?"
+                        is_active: true
+                        created_at: "2026-03-01T10:00:00Z"
+                        updated_at: "2026-03-01T10:00:00Z"
+                    total: 1
+                    has_more: false
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    post:
+      summary: Create topic (admin only)
+      description: |
+        Creates a new conversation topic with the given metadata.
+        Requires the authenticated user to have the admin role.
+      operationId: createTopic
+      tags:
+        - topics
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTopicRequest"
+            examples:
+              create:
+                summary: Create a politics topic
+                value:
+                  title: "Debating Politics"
+                  description: "Practice discussing German political topics"
+                  category: "politics"
+                  difficulty: "c1"
+                  example_prompts:
+                    - "Was halten Sie von der aktuellen Regierungspolitik?"
+      responses:
+        "201":
+          description: Topic created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Topic"
+              examples:
+                created:
+                  summary: Newly created topic
+                  value:
+                    id: "880e8400-e29b-41d4-a716-446655440003"
+                    title: "Debating Politics"
+                    description: "Practice discussing German political topics"
+                    category: "politics"
+                    difficulty: "c1"
+                    example_prompts:
+                      - "Was halten Sie von der aktuellen Regierungspolitik?"
+                    is_active: true
+                    created_at: "2026-03-29T10:00:00Z"
+                    updated_at: "2026-03-29T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /topics/{topic_id}:
+    get:
+      summary: Get topic by ID
+      description: Retrieves a single topic by its unique identifier.
+      operationId: getTopic
+      tags:
+        - topics
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TopicID"
+      responses:
+        "200":
+          description: Topic found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Topic"
+              examples:
+                topic:
+                  summary: A conversation topic
+                  value:
+                    id: "880e8400-e29b-41d4-a716-446655440003"
+                    title: "Debating Politics"
+                    description: "Practice discussing German political topics"
+                    category: "politics"
+                    difficulty: "c1"
+                    example_prompts:
+                      - "Was halten Sie von der aktuellen Regierungspolitik?"
+                    is_active: true
+                    created_at: "2026-03-01T10:00:00Z"
+                    updated_at: "2026-03-01T10:00:00Z"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    put:
+      summary: Update topic (admin only)
+      description: |
+        Updates the mutable fields of a topic. All fields in the request body are optional.
+        Requires the authenticated user to have the admin role.
+      operationId: updateTopic
+      tags:
+        - topics
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TopicID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTopicRequest"
+            examples:
+              update:
+                summary: Update topic difficulty
+                value:
+                  difficulty: "c2"
+      responses:
+        "200":
+          description: Topic updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Topic"
+              examples:
+                updated:
+                  summary: Updated topic
+                  value:
+                    id: "880e8400-e29b-41d4-a716-446655440003"
+                    title: "Debating Politics"
+                    description: "Practice discussing German political topics"
+                    category: "politics"
+                    difficulty: "c2"
+                    example_prompts:
+                      - "Was halten Sie von der aktuellen Regierungspolitik?"
+                    is_active: true
+                    created_at: "2026-03-01T10:00:00Z"
+                    updated_at: "2026-03-29T12:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    delete:
+      summary: Deactivate topic (admin only)
+      description: |
+        Soft-deletes a topic by setting is_active to false. The topic remains in the
+        database but will not appear in active topic listings.
+        Requires the authenticated user to have the admin role.
+      operationId: deactivateTopic
+      tags:
+        - topics
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TopicID"
+      responses:
+        "204":
+          description: Topic deactivated
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /conversations:
+    post:
+      summary: Start conversation
+      description: |
+        Creates a new conversation session for the authenticated user, optionally
+        linked to a topic. The user ID is extracted from the JWT token.
+      operationId: startConversation
+      tags:
+        - conversations
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateConversationRequest"
+            examples:
+              create:
+                summary: Start a conversation with a topic
+                value:
+                  topic_id: "880e8400-e29b-41d4-a716-446655440003"
+      responses:
+        "201":
+          description: Conversation started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+              examples:
+                created:
+                  summary: New conversation
+                  value:
+                    id: "770e8400-e29b-41d4-a716-446655440002"
+                    user_id: "550e8400-e29b-41d4-a716-446655440000"
+                    topic_id: "880e8400-e29b-41d4-a716-446655440003"
+                    status: "active"
+                    proficiency_score: null
+                    started_at: "2026-03-29T10:00:00Z"
+                    ended_at: null
+                    created_at: "2026-03-29T10:00:00Z"
+                    updated_at: "2026-03-29T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /conversations/{conversation_id}:
+    get:
+      summary: Get conversation with messages
+      description: Retrieves a conversation by ID including all its messages ordered by sequence number.
+      operationId: getConversation
+      tags:
+        - conversations
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ConversationID"
+      responses:
+        "200":
+          description: Conversation with messages
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationWithMessages"
+              examples:
+                conversation:
+                  summary: Conversation with messages
+                  value:
+                    id: "770e8400-e29b-41d4-a716-446655440002"
+                    user_id: "550e8400-e29b-41d4-a716-446655440000"
+                    topic_id: "880e8400-e29b-41d4-a716-446655440003"
+                    status: "active"
+                    proficiency_score: null
+                    started_at: "2026-03-29T10:00:00Z"
+                    ended_at: null
+                    created_at: "2026-03-29T10:00:00Z"
+                    updated_at: "2026-03-29T10:00:00Z"
+                    messages:
+                      - id: "990e8400-e29b-41d4-a716-446655440004"
+                        conversation_id: "770e8400-e29b-41d4-a716-446655440002"
+                        role: "user"
+                        content: "Ich finde, dass die Politik oft zu kompliziert ist."
+                        token_count: 12
+                        sequence_number: 1
+                        created_at: "2026-03-29T10:01:00Z"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /conversations/{conversation_id}/chat:
+    post:
+      summary: Send a message to the AI tutor
+      description: |
+        Sends a user message to the AI tutor, gets the tutor's response, and returns
+        any grammar or vocabulary corrections found in the user's message.
+        The user message and assistant response are both persisted to the conversation history.
+      operationId: chatWithTutor
+      tags:
+        - tutor
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ConversationID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatRequest"
+            examples:
+              chat:
+                summary: User message
+                value:
+                  content: "Ich gehe gestern in den Schule."
+      responses:
+        "200":
+          description: Tutor response with optional corrections
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  assistant_message:
+                    $ref: "#/components/schemas/Message"
+                  corrections:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Correction"
+              examples:
+                response:
+                  summary: Tutor response with a correction
+                  value:
+                    assistant_message:
+                      id: "990e8400-e29b-41d4-a716-446655440010"
+                      conversation_id: "770e8400-e29b-41d4-a716-446655440002"
+                      role: "assistant"
+                      content: "Interessant! Was hast du dort gemacht?"
+                      token_count: 120
+                      sequence_number: 4
+                      created_at: "2026-04-12T10:05:00Z"
+                    corrections:
+                      - id: "aa0e8400-e29b-41d4-a716-446655440011"
+                        message_id: "990e8400-e29b-41d4-a716-446655440009"
+                        conversation_id: "770e8400-e29b-41d4-a716-446655440002"
+                        user_id: "550e8400-e29b-41d4-a716-446655440000"
+                        original_text: "in den Schule"
+                        corrected_text: "in die Schule"
+                        explanation_de: "Schule ist feminin, daher 'die Schule'."
+                        explanation_en: "Schule is feminine, so the article should be 'die'."
+                        severity: "critical"
+                        grammar_category: "articles"
+                        created_at: "2026-04-12T10:05:00Z"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          description: AI tutor service is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /conversations/{conversation_id}/messages:
+    post:
+      summary: Add message to conversation
+      description: Adds a new message to an active conversation. The sequence number is automatically assigned.
+      operationId: addMessage
+      tags:
+        - conversations
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ConversationID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddMessageRequest"
+            examples:
+              userMessage:
+                summary: User message
+                value:
+                  role: "user"
+                  content: "Ich finde, dass die Politik oft zu kompliziert ist."
+                  token_count: 12
+      responses:
+        "201":
+          description: Message added
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+              examples:
+                message:
+                  summary: Added message
+                  value:
+                    id: "990e8400-e29b-41d4-a716-446655440004"
+                    conversation_id: "770e8400-e29b-41d4-a716-446655440002"
+                    role: "user"
+                    content: "Ich finde, dass die Politik oft zu kompliziert ist."
+                    token_count: 12
+                    sequence_number: 1
+                    created_at: "2026-03-29T10:01:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /conversations/{conversation_id}/complete:
+    put:
+      summary: Complete conversation
+      description: Marks a conversation as completed with a final proficiency score. Also updates the user's streak.
+      operationId: completeConversation
+      tags:
+        - conversations
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ConversationID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompleteConversationRequest"
+            examples:
+              complete:
+                summary: Complete with score
+                value:
+                  proficiency_score: 85.0
+      responses:
+        "200":
+          description: Conversation completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+              examples:
+                completed:
+                  summary: Completed conversation
+                  value:
+                    id: "770e8400-e29b-41d4-a716-446655440002"
+                    user_id: "550e8400-e29b-41d4-a716-446655440000"
+                    topic_id: "880e8400-e29b-41d4-a716-446655440003"
+                    status: "completed"
+                    proficiency_score: 85.0
+                    summary: "The user practiced discussing German politics. Strong vocabulary but needs work on Konjunktiv II."
+                    started_at: "2026-03-29T10:00:00Z"
+                    ended_at: "2026-03-29T10:30:00Z"
+                    created_at: "2026-03-29T10:00:00Z"
+                    updated_at: "2026-03-29T10:30:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /conversations/{conversation_id}/corrections:
+    get:
+      summary: List conversation corrections
+      description: Returns all corrections for the specified conversation, ordered by creation time.
+      operationId: listConversationCorrections
+      tags:
+        - corrections
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ConversationID"
+      responses:
+        "200":
+          description: List of corrections
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Correction"
+              examples:
+                corrections:
+                  summary: Conversation corrections
+                  value:
+                    - id: "aa0e8400-e29b-41d4-a716-446655440005"
+                      message_id: "990e8400-e29b-41d4-a716-446655440004"
+                      conversation_id: "770e8400-e29b-41d4-a716-446655440002"
+                      user_id: "550e8400-e29b-41d4-a716-446655440000"
+                      original_text: "Ich habe das Buch auf dem Tisch gelegt."
+                      corrected_text: "Ich habe das Buch auf den Tisch gelegt."
+                      explanation_de: "Nach 'auf' mit Bewegungsrichtung folgt der Akkusativ."
+                      explanation_en: "After 'auf' with directional movement, use accusative case."
+                      severity: "major"
+                      grammar_category: "prepositions"
+                      created_at: "2026-03-29T10:05:00Z"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    post:
+      summary: Create correction
+      description: Creates a new grammar or vocabulary correction linked to a specific message within a conversation.
+      operationId: createCorrection
+      tags:
+        - corrections
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ConversationID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCorrectionRequest"
+            examples:
+              correction:
+                summary: Grammar correction
+                value:
+                  message_id: "990e8400-e29b-41d4-a716-446655440004"
+                  original_text: "Ich habe das Buch auf dem Tisch gelegt."
+                  corrected_text: "Ich habe das Buch auf den Tisch gelegt."
+                  explanation_de: "Nach 'auf' mit Bewegungsrichtung folgt der Akkusativ."
+                  explanation_en: "After 'auf' with directional movement, use accusative case."
+                  severity: "major"
+                  grammar_category: "prepositions"
+      responses:
+        "201":
+          description: Correction created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Correction"
+              examples:
+                created:
+                  summary: Created correction
+                  value:
+                    id: "aa0e8400-e29b-41d4-a716-446655440005"
+                    message_id: "990e8400-e29b-41d4-a716-446655440004"
+                    conversation_id: "770e8400-e29b-41d4-a716-446655440002"
+                    user_id: "550e8400-e29b-41d4-a716-446655440000"
+                    original_text: "Ich habe das Buch auf dem Tisch gelegt."
+                    corrected_text: "Ich habe das Buch auf den Tisch gelegt."
+                    explanation_de: "Nach 'auf' mit Bewegungsrichtung folgt der Akkusativ."
+                    explanation_en: "After 'auf' with directional movement, use accusative case."
+                    severity: "major"
+                    grammar_category: "prepositions"
+                    created_at: "2026-03-29T10:05:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /conversations/{conversation_id}/summary:
+    get:
+      summary: Get conversation summary
+      description: |
+        Returns a cached AI-generated summary if available, otherwise generates
+        one via the AI tutor. Requires the AI tutor service to be configured.
+      operationId: getConversationSummary
+      tags:
+        - tutor
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ConversationID"
+      responses:
+        "200":
+          description: Conversation summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationSummaryResponse"
+              examples:
+                summary:
+                  summary: AI-generated conversation summary
+                  value:
+                    summary: "The user practiced discussing German energy policy. Grammar was generally strong but Konjunktiv II usage needs improvement. Vocabulary around environmental topics was excellent."
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          description: AI tutor service is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+components:
+  parameters:
+    UserID:
+      name: user_id
+      in: path
+      required: true
+      description: Unique user identifier (UUID)
+      schema:
+        type: string
+        format: uuid
+    TopicID:
+      name: topic_id
+      in: path
+      required: true
+      description: Unique topic identifier (UUID)
+      schema:
+        type: string
+        format: uuid
+    ConversationID:
+      name: conversation_id
+      in: path
+      required: true
+      description: Unique conversation identifier (UUID)
+      schema:
+        type: string
+        format: uuid
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Maximum number of items to return
+      schema:
+        type: integer
+        default: 20
+        minimum: 1
+        maximum: 100
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Number of items to skip
+      schema:
+        type: integer
+        default: 0
+        minimum: 0
+
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT access token obtained from /auth/login or /auth/register
+
+  schemas:
+    RegisterRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          description: User's email address
+          example: "anna@example.com"
+        password:
+          type: string
+          minLength: 8
+          description: Password (minimum 8 characters)
+          example: "secureP@ssw0rd!"
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Optional display name
+          example: "Anna"
+
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          description: User's email address
+          example: "anna@example.com"
+        password:
+          type: string
+          description: User's password
+          example: "secureP@ssw0rd!"
+
+    RefreshRequest:
+      type: object
+      required:
+        - refresh_token
+      properties:
+        refresh_token:
+          type: string
+          description: Opaque refresh token received from login or register
+          example: "a1b2c3d4e5f6..."
+
+    LogoutRequest:
+      type: object
+      required:
+        - refresh_token
+      properties:
+        refresh_token:
+          type: string
+          description: Refresh token to revoke
+          example: "a1b2c3d4e5f6..."
+
+    TokenPair:
+      type: object
+      required:
+        - access_token
+        - refresh_token
+        - expires_in
+      properties:
+        access_token:
+          type: string
+          description: JWT access token for authenticating API requests
+          example: "eyJhbGciOiJIUzI1NiIs..."
+        refresh_token:
+          type: string
+          description: Opaque refresh token for obtaining new access tokens
+          example: "a1b2c3d4e5f6..."
+        expires_in:
+          type: integer
+          description: Access token lifetime in seconds
+          example: 900
+
+    AuthResponse:
+      allOf:
+        - $ref: "#/components/schemas/TokenPair"
+        - type: object
+          required:
+            - user
+          properties:
+            user:
+              $ref: "#/components/schemas/User"
+
+    HealthResponse:
+      type: object
+      required:
+        - status
+        - version
+        - timestamp
+      properties:
+        status:
+          type: string
+          description: Overall health status of the service
+          enum:
+            - ok
+            - degraded
+          example: ok
+        version:
+          type: string
+          description: API version
+          example: 0.1.0
+        timestamp:
+          type: string
+          format: date-time
+          description: Server timestamp in ISO 8601 format
+          example: "2026-03-22T10:00:00Z"
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          description: Machine-readable error code
+          example: not_found
+        message:
+          type: string
+          description: Human-readable error description
+          example: "Resource with id abc123 not found"
+        details:
+          type: array
+          description: Optional list of validation error details
+          items:
+            $ref: "#/components/schemas/ErrorDetail"
+
+    ErrorDetail:
+      type: object
+      required:
+        - field
+        - message
+      properties:
+        field:
+          type: string
+          description: The field that caused the error
+          example: topic_id
+        message:
+          type: string
+          description: Description of what went wrong
+          example: "must be a valid UUID"
+
+    User:
+      type: object
+      required:
+        - id
+        - email
+        - display_name
+        - native_language
+        - role
+        - profile_score
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        display_name:
+          type: string
+        native_language:
+          type: string
+        role:
+          type: string
+          description: User role (e.g., "user" or "admin")
+          example: "user"
+        profile_score:
+          type: integer
+          description: Aggregate profile score
+          example: 72
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    UpdateUserRequest:
+      type: object
+      properties:
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        native_language:
+          type: string
+          minLength: 2
+          maxLength: 10
+
+    TopicCategory:
+      type: string
+      enum:
+        - politics
+        - culture
+        - daily_life
+        - professional
+        - academic
+
+    TopicDifficulty:
+      type: string
+      enum:
+        - b2
+        - c1
+        - c2
+
+    Topic:
+      type: object
+      required:
+        - id
+        - title
+        - description
+        - category
+        - difficulty
+        - example_prompts
+        - is_active
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+        category:
+          $ref: "#/components/schemas/TopicCategory"
+        difficulty:
+          $ref: "#/components/schemas/TopicDifficulty"
+        example_prompts:
+          type: array
+          items:
+            type: string
+        is_active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    CreateTopicRequest:
+      type: object
+      required:
+        - title
+        - description
+        - category
+        - difficulty
+        - example_prompts
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        category:
+          $ref: "#/components/schemas/TopicCategory"
+        difficulty:
+          $ref: "#/components/schemas/TopicDifficulty"
+        example_prompts:
+          type: array
+          items:
+            type: string
+          minItems: 1
+
+    UpdateTopicRequest:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        category:
+          $ref: "#/components/schemas/TopicCategory"
+        difficulty:
+          $ref: "#/components/schemas/TopicDifficulty"
+        example_prompts:
+          type: array
+          items:
+            type: string
+          minItems: 1
+        is_active:
+          type: boolean
+
+    ConversationStatus:
+      type: string
+      enum:
+        - active
+        - completed
+        - abandoned
+
+    Conversation:
+      type: object
+      required:
+        - id
+        - user_id
+        - status
+        - started_at
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        topic_id:
+          type: string
+          format: uuid
+          nullable: true
+        status:
+          $ref: "#/components/schemas/ConversationStatus"
+        proficiency_score:
+          type: number
+          format: double
+          nullable: true
+        summary:
+          type: string
+          nullable: true
+          description: AI-generated conversation summary, set on completion
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    MessageRole:
+      type: string
+      enum:
+        - user
+        - assistant
+
+    Message:
+      type: object
+      required:
+        - id
+        - conversation_id
+        - role
+        - content
+        - sequence_number
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        conversation_id:
+          type: string
+          format: uuid
+        role:
+          $ref: "#/components/schemas/MessageRole"
+        content:
+          type: string
+        token_count:
+          type: integer
+          nullable: true
+        sequence_number:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+
+    ConversationWithMessages:
+      allOf:
+        - $ref: "#/components/schemas/Conversation"
+        - type: object
+          required:
+            - messages
+          properties:
+            messages:
+              type: array
+              items:
+                $ref: "#/components/schemas/Message"
+
+    CreateConversationRequest:
+      type: object
+      properties:
+        topic_id:
+          type: string
+          format: uuid
+          description: Optional topic to use as a conversation starter
+
+    AddMessageRequest:
+      type: object
+      required:
+        - role
+        - content
+      properties:
+        role:
+          $ref: "#/components/schemas/MessageRole"
+        content:
+          type: string
+          minLength: 1
+        token_count:
+          type: integer
+          minimum: 0
+
+    CompleteConversationRequest:
+      type: object
+      required:
+        - proficiency_score
+      properties:
+        proficiency_score:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 100
+
+    CorrectionSeverity:
+      type: string
+      enum:
+        - minor
+        - major
+        - critical
+
+    Correction:
+      type: object
+      required:
+        - id
+        - message_id
+        - conversation_id
+        - user_id
+        - original_text
+        - corrected_text
+        - explanation_de
+        - explanation_en
+        - severity
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        message_id:
+          type: string
+          format: uuid
+        conversation_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        original_text:
+          type: string
+        corrected_text:
+          type: string
+        explanation_de:
+          type: string
+        explanation_en:
+          type: string
+        severity:
+          $ref: "#/components/schemas/CorrectionSeverity"
+        grammar_category:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    CreateCorrectionRequest:
+      type: object
+      required:
+        - message_id
+        - original_text
+        - corrected_text
+        - explanation_de
+        - explanation_en
+        - severity
+      properties:
+        message_id:
+          type: string
+          format: uuid
+        original_text:
+          type: string
+          minLength: 1
+        corrected_text:
+          type: string
+          minLength: 1
+        explanation_de:
+          type: string
+          minLength: 1
+        explanation_en:
+          type: string
+          minLength: 1
+        severity:
+          $ref: "#/components/schemas/CorrectionSeverity"
+        grammar_category:
+          type: string
+
+    UserProfileResponse:
+      type: object
+      required:
+        - id
+        - user_id
+        - grammar_score
+        - vocabulary_score
+        - fluency_score
+        - weak_spots
+        - preferences
+        - total_conversations
+        - total_corrections
+        - current_streak
+        - longest_streak
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        grammar_score:
+          type: number
+          format: double
+        vocabulary_score:
+          type: number
+          format: double
+        fluency_score:
+          type: number
+          format: double
+        weak_spots:
+          type: array
+          items:
+            type: string
+        preferences:
+          type: object
+          additionalProperties:
+            type: string
+        total_conversations:
+          type: integer
+        total_corrections:
+          type: integer
+        current_streak:
+          type: integer
+        longest_streak:
+          type: integer
+        last_activity_date:
+          type: string
+          format: date
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    UserStats:
+      type: object
+      required:
+        - total_conversations
+        - total_corrections
+        - grammar_score
+        - vocabulary_score
+        - fluency_score
+        - weak_spots
+      properties:
+        total_conversations:
+          type: integer
+        total_corrections:
+          type: integer
+        grammar_score:
+          type: number
+          format: double
+        vocabulary_score:
+          type: number
+          format: double
+        fluency_score:
+          type: number
+          format: double
+        weak_spots:
+          type: array
+          items:
+            type: string
+
+    ConversationListResponse:
+      type: object
+      required:
+        - data
+        - total
+        - has_more
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Conversation"
+        total:
+          type: integer
+        has_more:
+          type: boolean
+
+    ChatRequest:
+      type: object
+      required:
+        - content
+      properties:
+        content:
+          type: string
+          minLength: 1
+          description: The user's message in German
+
+    ConversationSummaryResponse:
+      type: object
+      required:
+        - summary
+      properties:
+        summary:
+          type: string
+          description: AI-generated summary of the conversation
+
+    TopicListResponse:
+      type: object
+      required:
+        - data
+        - total
+        - has_more
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Topic"
+        total:
+          type: integer
+        has_more:
+          type: boolean
+
+  responses:
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: Missing or invalid authentication
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: Resource already exists
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: Insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    UnprocessableEntity:
+      description: Validation error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    InternalServerError:
+      description: Unexpected server error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"

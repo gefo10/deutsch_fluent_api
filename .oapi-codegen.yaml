@@ -1,0 +1,7 @@
+package: api
+output: internal/api/openapi_types.go
+generate:
+  models: true
+  chi-server: true
+output-options:
+  skip-prune: false

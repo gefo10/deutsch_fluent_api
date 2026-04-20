@@ -1,0 +1,26 @@
+# Version control
+.git
+.gitignore
+
+# Local environment files — never bake secrets into the image
+.env
+.env.local
+.env.*.local
+
+# Build artifacts — the Dockerfile builds fresh inside the container
+bin/
+
+# Documentation — not needed at runtime
+*.md
+docs/
+
+# IDE and OS noise
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Test artifacts
+coverage.out
+*.test
