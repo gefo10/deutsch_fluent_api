@@ -91,6 +91,7 @@ func NewRouter(handler *Handler, logger *slog.Logger, allowedOrigins []string, t
 			r.Post("/messages", handler.AddMessage)
 			r.Put("/complete", handler.CompleteConversation)
 			r.Post("/chat", handler.ChatWithTutor)
+			r.Post("/chat/stream", handler.ChatWithTutorStream)
 			r.Get("/corrections", handler.ListConversationCorrections)
 			r.Post("/corrections", handler.CreateCorrection)
 			r.Get("/summary", handler.GetConversationSummary)

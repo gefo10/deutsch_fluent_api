@@ -65,6 +65,15 @@ type TutorResponse struct {
 	OutputTokens int
 }
 
+// StreamDelta is a single chunk of text emitted while streaming an assistant reply.
+type StreamDelta struct {
+	Content string
+}
+
+// StreamEmitter is called by streaming clients for each text chunk.
+// Returning a non-nil error aborts the stream (used for client disconnect).
+type StreamEmitter func(StreamDelta) error
+
 // SendMessage sends the full conversation history to Claude and returns the assistant reply.
 // It builds the system prompt from the user profile, injects the conversation history,
 // and returns the raw assistant message content plus token usage.
@@ -103,6 +112,81 @@ func (c *Client) SendMessage(ctx context.Context, req TutorRequest) (TutorRespon
 		Content:      content,
 		InputTokens:  int(resp.Usage.InputTokens),
 		OutputTokens: int(resp.Usage.OutputTokens),
+	}, nil
+}
+
+// StreamMessage streams the assistant reply token-by-token, calling emit for each
+// text chunk. Returns the final accumulated content and token usage when the stream
+// completes. If emit returns an error, streaming aborts and the error is returned
+// (used for client-disconnect handling).
+func (c *Client) StreamMessage(ctx context.Context, req TutorRequest, emit StreamEmitter) (TutorResponse, error) {
+	systemPrompt := BuildSystemPrompt(req.UserProfile, req.Topic)
+	messages := c.buildMessages(req.ConversationHistory, req.NewUserMessage)
+
+	c.logger.DebugContext(ctx, "starting streaming tutor message",
+		slog.Int("history_messages", len(req.ConversationHistory)),
+		slog.String("model", c.model),
+	)
+
+	stream := c.sdk.Messages.NewStreaming(ctx, anthropic.MessageNewParams{
+		Model:     anthropic.Model(c.model),
+		MaxTokens: int64(c.maxTokens),
+		System: []anthropic.TextBlockParam{
+			{Text: systemPrompt},
+		},
+		Messages: messages,
+	})
+
+	var (
+		contentBuilder strings.Builder
+		inputTokens    int
+		outputTokens   int
+	)
+
+	for stream.Next() {
+		event := stream.Current()
+		switch v := event.AsAny().(type) {
+		case anthropic.MessageStartEvent:
+			inputTokens = int(v.Message.Usage.InputTokens)
+		case anthropic.ContentBlockDeltaEvent:
+			delta := v.Delta
+			if delta.Type == "text_delta" {
+				text := delta.AsTextDelta().Text
+				if text == "" {
+					continue
+				}
+				contentBuilder.WriteString(text)
+				if err := emit(StreamDelta{Content: text}); err != nil {
+					_ = stream.Close()
+					return TutorResponse{
+						Content:      contentBuilder.String(),
+						InputTokens:  inputTokens,
+						OutputTokens: outputTokens,
+					}, err
+				}
+			}
+		case anthropic.MessageDeltaEvent:
+			outputTokens = int(v.Usage.OutputTokens)
+		}
+	}
+
+	if err := stream.Err(); err != nil {
+		return TutorResponse{
+			Content:      contentBuilder.String(),
+			InputTokens:  inputTokens,
+			OutputTokens: outputTokens,
+		}, fmt.Errorf("anthropic stream failed: %w", err)
+	}
+
+	c.logger.InfoContext(ctx, "streaming tutor response completed",
+		slog.Int("input_tokens", inputTokens),
+		slog.Int("output_tokens", outputTokens),
+	)
+
+	return TutorResponse{
+		Content:      contentBuilder.String(),
+		InputTokens:  inputTokens,
+		OutputTokens: outputTokens,
 	}, nil
 }
 

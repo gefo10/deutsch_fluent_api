@@ -4,6 +4,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -618,6 +619,87 @@ func (h *Handler) CreateCorrection(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusCreated, correction)
+}
+
+// ChatWithTutorStream handles POST /conversations/{conversation_id}/chat/stream.
+// It streams the tutor's reply token-by-token over Server-Sent Events. After the
+// reply lands, corrections are emitted as separate events so they don't break the
+// reading flow. Event names: start, delta, message, correction, done, error.
+func (h *Handler) ChatWithTutorStream(w http.ResponseWriter, r *http.Request) {
+	convID := chi.URLParam(r, "conversation_id")
+	userID := middleware.UserIDFromContext(r.Context())
+
+	var req struct {
+		Content string `json:"content"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse("bad_request", "invalid JSON body"))
+		return
+	}
+	if req.Content == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse("bad_request", "content is required"))
+		return
+	}
+
+	if h.tutorService == nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorResponse("service_unavailable", "AI tutor is not configured"))
+		return
+	}
+
+	sse, err := newSSEWriter(w)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorResponse("internal_error", "streaming not supported"))
+		return
+	}
+
+	emit := func(event string, payload any) error {
+		// Bail early on client-cancelled contexts so we don't try to write to
+		// a closed connection.
+		if ctxErr := r.Context().Err(); ctxErr != nil {
+			return ctxErr
+		}
+		return sse.writeEvent(event, payload)
+	}
+
+	err = h.tutorService.ChatStream(r.Context(), service.ChatRequest{
+		ConversationID: convID,
+		UserID:         userID,
+		Content:        req.Content,
+	}, emit)
+	if err != nil {
+		// If the client disconnected, the stream is already toast — log and return.
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			h.logger.InfoContext(r.Context(), "chat stream client disconnected",
+				slog.String("conversation_id", convID),
+				slog.String("user_id", userID),
+			)
+			return
+		}
+		// For server-side errors, emit a final error event if the stream is still open.
+		var validation *domain.ValidationError
+		var notFound *domain.NotFoundError
+		switch {
+		case errors.As(err, &validation):
+			_ = sse.writeEvent("error", service.StreamErrorPayload{
+				Error:   "validation_error",
+				Message: err.Error(),
+			})
+		case errors.As(err, &notFound):
+			_ = sse.writeEvent("error", service.StreamErrorPayload{
+				Error:   "not_found",
+				Message: err.Error(),
+			})
+		default:
+			h.logger.ErrorContext(r.Context(), "chat stream failed",
+				slog.String("conversation_id", convID),
+				slog.String("error", err.Error()),
+			)
+			_ = sse.writeEvent("error", service.StreamErrorPayload{
+				Error:   "internal_error",
+				Message: "an unexpected error occurred",
+			})
+		}
+	}
 }
 
 // ChatWithTutor handles POST /conversations/{conversation_id}/chat.

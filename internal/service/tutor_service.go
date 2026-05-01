@@ -17,6 +17,7 @@ import (
 // This enables mocking in tests.
 type TutorClient interface {
 	SendMessage(ctx context.Context, req tutor.TutorRequest) (tutor.TutorResponse, error)
+	StreamMessage(ctx context.Context, req tutor.TutorRequest, emit tutor.StreamEmitter) (tutor.TutorResponse, error)
 	ExtractCorrections(ctx context.Context, userMessage string, conversationContext []domain.Message) ([]tutor.ExtractedCorrection, error)
 	GenerateSummary(ctx context.Context, messages []domain.Message, corrections []*domain.Correction) (string, error)
 }

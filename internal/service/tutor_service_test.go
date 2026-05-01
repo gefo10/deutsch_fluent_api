@@ -18,12 +18,30 @@ import (
 // mockTutorClient implements TutorClient for testing.
 type mockTutorClient struct {
 	sendMessageFn        func(ctx context.Context, req tutor.TutorRequest) (tutor.TutorResponse, error)
+	streamMessageFn      func(ctx context.Context, req tutor.TutorRequest, emit tutor.StreamEmitter) (tutor.TutorResponse, error)
 	extractCorrectionsFn func(ctx context.Context, userMessage string, conversationContext []domain.Message) ([]tutor.ExtractedCorrection, error)
 	generateSummaryFn    func(ctx context.Context, messages []domain.Message, corrections []*domain.Correction) (string, error)
 }
 
 func (m *mockTutorClient) SendMessage(ctx context.Context, req tutor.TutorRequest) (tutor.TutorResponse, error) {
 	return m.sendMessageFn(ctx, req)
+}
+
+func (m *mockTutorClient) StreamMessage(ctx context.Context, req tutor.TutorRequest, emit tutor.StreamEmitter) (tutor.TutorResponse, error) {
+	if m.streamMessageFn != nil {
+		return m.streamMessageFn(ctx, req, emit)
+	}
+	// Default: fall through to sendMessageFn and emit the full content as a single chunk.
+	resp, err := m.sendMessageFn(ctx, req)
+	if err != nil {
+		return resp, err
+	}
+	if emit != nil && resp.Content != "" {
+		if emitErr := emit(tutor.StreamDelta{Content: resp.Content}); emitErr != nil {
+			return resp, emitErr
+		}
+	}
+	return resp, nil
 }
 
 func (m *mockTutorClient) ExtractCorrections(ctx context.Context, userMessage string, conversationContext []domain.Message) ([]tutor.ExtractedCorrection, error) {

@@ -94,6 +94,77 @@ func (c *GeminiClient) SendMessage(ctx context.Context, req TutorRequest) (Tutor
 	}, nil
 }
 
+// StreamMessage streams the assistant reply chunk-by-chunk via Gemini's
+// GenerateContentStream, invoking emit for each delta. Returns the final
+// accumulated content and token usage when the stream completes.
+func (c *GeminiClient) StreamMessage(ctx context.Context, req TutorRequest, emit StreamEmitter) (TutorResponse, error) {
+	systemPrompt := BuildSystemPrompt(req.UserProfile, req.Topic)
+	trimmed := applyTokenBudget(req.ConversationHistory, req.NewUserMessage)
+
+	contents := make([]*genai.Content, 0, len(trimmed)+1)
+	for _, msg := range trimmed {
+		contents = append(contents, &genai.Content{
+			Role:  geminiRole(msg.Role),
+			Parts: []*genai.Part{{Text: msg.Content}},
+		})
+	}
+	contents = append(contents, &genai.Content{
+		Role:  "user",
+		Parts: []*genai.Part{{Text: req.NewUserMessage}},
+	})
+
+	maxOut := int32(c.maxTokens)
+	cfg := &genai.GenerateContentConfig{
+		SystemInstruction: &genai.Content{Parts: []*genai.Part{{Text: systemPrompt}}},
+		MaxOutputTokens:   maxOut,
+	}
+
+	var (
+		contentBuilder strings.Builder
+		inputTokens    int
+		outputTokens   int
+	)
+
+	for chunk, err := range c.client.Models.GenerateContentStream(ctx, c.model, contents, cfg) {
+		if err != nil {
+			return TutorResponse{
+				Content:      contentBuilder.String(),
+				InputTokens:  inputTokens,
+				OutputTokens: outputTokens,
+			}, fmt.Errorf("gemini stream failed: %w", err)
+		}
+		if chunk == nil {
+			continue
+		}
+		text := geminiText(chunk)
+		if text != "" {
+			contentBuilder.WriteString(text)
+			if err := emit(StreamDelta{Content: text}); err != nil {
+				return TutorResponse{
+					Content:      contentBuilder.String(),
+					InputTokens:  inputTokens,
+					OutputTokens: outputTokens,
+				}, err
+			}
+		}
+		// Final chunk carries usage metadata.
+		if in, out := geminiUsage(chunk); in > 0 || out > 0 {
+			inputTokens, outputTokens = in, out
+		}
+	}
+
+	c.logger.InfoContext(ctx, "gemini streaming tutor response completed",
+		slog.Int("input_tokens", inputTokens),
+		slog.Int("output_tokens", outputTokens),
+	)
+
+	return TutorResponse{
+		Content:      contentBuilder.String(),
+		InputTokens:  inputTokens,
+		OutputTokens: outputTokens,
+	}, nil
+}
+
 // ExtractCorrections uses Gemini function calling to extract structured grammar
 // corrections from a user message. Returns an empty slice if none are found.
 func (c *GeminiClient) ExtractCorrections(ctx context.Context, userMessage string, conversationContext []domain.Message) ([]ExtractedCorrection, error) {
